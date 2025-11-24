@@ -570,12 +570,23 @@ public enum TokenizerError: LocalizedError {
     case missingConfig
 
     public var errorDescription: String? {
-        switch self {
-        case .tokenizerConfigNotFound:
-            String(localized: "Tokenizer configuration could not be found. The model may be missing required tokenizer files.", comment: "Error when tokenizer configuration is missing")
-        case .missingConfig:
-            String(localized: "Language model configuration was not set, tokenizer assets could not be loaded.", comment: "Error when configuration needed for tokenizer data is missing")
+        if #available(macOS 12.0, *) {
+            switch self {
+            case .tokenizerConfigNotFound:
+                String(localized: "Tokenizer configuration could not be found. The model may be missing required tokenizer files.", comment: "Error when tokenizer configuration is missing")
+            case .missingConfig:
+                String(localized: "Language model configuration was not set, tokenizer assets could not be loaded.", comment: "Error when configuration needed for tokenizer data is missing")
+            }
+        }else{
+            switch self {
+            case .tokenizerConfigNotFound:
+                String(NSLocalizedString("Tokenizer configuration could not be found. The model may be missing required tokenizer files.", comment: "Error when tokenizer configuration is missing"))
+            case .missingConfig:
+                String(NSLocalizedString("Language model configuration was not set, tokenizer assets could not be loaded.", comment: "Error when configuration needed for tokenizer data is missing"))
+            }
+            
         }
+        
     }
 }
 

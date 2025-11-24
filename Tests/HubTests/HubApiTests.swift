@@ -60,7 +60,6 @@ class HubApiTests: XCTestCase {
                     "llama-2-7b-chat.mlpackage/Data/com.apple.CoreML/Metadata.json",
                     "llama-2-7b-chat.mlpackage/Data/com.apple.CoreML/model.mlmodel",
                     "llama-2-7b-chat.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
-
                 ])
             )
         } catch {

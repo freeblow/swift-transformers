@@ -47,32 +47,71 @@ public extension Hub {
         case parseError(String)
 
         public var errorDescription: String? {
-            switch self {
-            case .authorizationRequired:
-                String(localized: "Authentication required. Please provide a valid Hugging Face token.")
-            case let .httpStatusCode(code):
-                String(localized: "HTTP error with status code: \(code)")
-            case .parse:
-                String(localized: "Failed to parse server response.")
-            case .jsonSerialization(_, let message):
-                message
-            case .unexpectedError:
-                String(localized: "An unexpected error occurred.")
-            case let .downloadError(message):
-                String(localized: "Download failed: \(message)")
-            case let .fileNotFound(filename):
-                String(localized: "File not found: \(filename)")
-            case let .networkError(error):
-                String(localized: "Network error: \(error.localizedDescription)")
-            case let .resourceNotFound(resource):
-                String(localized: "Resource not found: \(resource)")
-            case let .configurationMissing(file):
-                String(localized: "Required configuration file missing: \(file)")
-            case let .fileSystemError(error):
-                String(localized: "File system error: \(error.localizedDescription)")
-            case let .parseError(message):
-                String(localized: "Parse error: \(message)")
+            if #available(macOS 12.0, *) {
+                switch self {
+                case .authorizationRequired:
+                    String(localized: "Authentication required. Please provide a valid Hugging Face token.")
+                case let .httpStatusCode(code):
+                    String(localized: "HTTP error with status code: \(code)")
+                case .parse:
+                    String(localized: "Failed to parse server response.")
+                case .jsonSerialization(_, let message):
+                    message
+                case .unexpectedError:
+                    String(localized: "An unexpected error occurred.")
+                case let .downloadError(message):
+                    String(localized: "Download failed: \(message)")
+                case let .fileNotFound(filename):
+                    String(localized: "File not found: \(filename)")
+                case let .networkError(error):
+                    String(localized: "Network error: \(error.localizedDescription)")
+                case let .resourceNotFound(resource):
+                    String(localized: "Resource not found: \(resource)")
+                case let .configurationMissing(file):
+                    String(localized: "Required configuration file missing: \(file)")
+                case let .fileSystemError(error):
+                    String(localized: "File system error: \(error.localizedDescription)")
+                case let .parseError(message):
+                    String(localized: "Parse error: \(message)")
+                }
+            }else{
+                switch self {
+                case .authorizationRequired:
+                    String(NSLocalizedString("Authentication required. Please provide a valid Hugging Face token.", comment: ""))
+                case let .httpStatusCode(code):
+                    String(
+                        format: NSLocalizedString("HTTP error with status code: %d", comment: ""), code)
+                case .parse:
+                    String(NSLocalizedString("Failed to parse server response.", comment: ""))
+                case .jsonSerialization(_, let message):
+                    message
+                case .unexpectedError:
+                    String(NSLocalizedString("An unexpected error occurred.", comment: ""))
+                case let .downloadError(message):
+                    String(
+                        format: NSLocalizedString("HTTP error with status code: %@", comment: ""), message)
+                case let .fileNotFound(filename):
+                    String(
+                        format: NSLocalizedString("File not found: %@", comment: ""), filename)
+                case let .networkError(error):
+                    String(
+                        format: NSLocalizedString("etwork error: %@", comment: ""), error.localizedDescription)
+                case let .resourceNotFound(resource):
+                    String(
+                        format: NSLocalizedString("Resource not found: %@", comment: ""), resource)
+                case let .configurationMissing(file):
+                    String(
+                        format: NSLocalizedString("Required configuration file missing: %@", comment: ""), file)
+                case let .fileSystemError(error):
+                    String(
+                        format: NSLocalizedString("File system error: %@", comment: ""),error.localizedDescription)
+                case let .parseError(message):
+                    String(
+                        format: NSLocalizedString("File system error: %@", comment: ""),message)
+                }
+               
             }
+            
         }
     }
 
@@ -250,14 +289,25 @@ public final class LanguageModelConfigurationFromHub: Sendable {
     ) async throws -> Configurations {
         do {
             // Load required configurations
-            let modelConfigURL = modelFolder.appending(path: "config.json")
+            let modelConfigURL: URL
+
+            if #available(macOS 13.0, *) {
+                modelConfigURL = modelFolder.appending(path: "config.json")
+            } else {
+                modelConfigURL = modelFolder.appendingPathComponent("config.json")
+            }
 
             var modelConfig: Config? = nil
             if FileManager.default.fileExists(atPath: modelConfigURL.path) {
                 modelConfig = try hubApi.configuration(fileURL: modelConfigURL)
             }
 
-            let tokenizerDataURL = modelFolder.appending(path: "tokenizer.json")
+            let tokenizerDataURL: URL
+            if #available(macOS 13.0, *) {
+                tokenizerDataURL = modelFolder.appending(path: "tokenizer.json")
+            } else {
+                tokenizerDataURL = modelFolder.appendingPathComponent("tokenizer.json")
+            }
             guard FileManager.default.fileExists(atPath: tokenizerDataURL.path) else {
                 throw Hub.HubClientError.configurationMissing("tokenizer.json")
             }
@@ -266,7 +316,13 @@ public final class LanguageModelConfigurationFromHub: Sendable {
 
             // Load tokenizer config (optional)
             var tokenizerConfig: Config? = nil
-            let tokenizerConfigURL = modelFolder.appending(path: "tokenizer_config.json")
+            
+            let tokenizerConfigURL: URL
+            if #available(macOS 13.0, *) {
+                tokenizerConfigURL = modelFolder.appending(path: "tokenizer_config.json")
+            } else {
+                tokenizerConfigURL = modelFolder.appendingPathComponent("tokenizer_config.json")
+            }
             if FileManager.default.fileExists(atPath: tokenizerConfigURL.path) {
                 tokenizerConfig = try hubApi.configuration(fileURL: tokenizerConfigURL)
             }
@@ -274,8 +330,16 @@ public final class LanguageModelConfigurationFromHub: Sendable {
             // Check for chat template and merge if available
             // Prefer .jinja template over .json template
             var chatTemplate: String? = nil
-            let chatTemplateJinjaURL = modelFolder.appending(path: "chat_template.jinja")
-            let chatTemplateJsonURL = modelFolder.appending(path: "chat_template.json")
+            
+            let chatTemplateJinjaURL: URL
+            let chatTemplateJsonURL: URL
+            if #available(macOS 13.0, *) {
+                chatTemplateJinjaURL = modelFolder.appending(path: "chat_template.jinja")
+                chatTemplateJsonURL = modelFolder.appending(path: "chat_template.json")
+            } else {
+                chatTemplateJinjaURL = modelFolder.appendingPathComponent("chat_template.jinja")
+                chatTemplateJsonURL = modelFolder.appendingPathComponent("chat_template.json")
+            }
 
             if FileManager.default.fileExists(atPath: chatTemplateJinjaURL.path) {
                 // Try to load .jinja template as plain text

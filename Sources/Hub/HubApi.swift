@@ -110,7 +110,12 @@ public struct HubApi: Sendable {
             self.downloadBase = downloadBase
         } else {
             let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-            self.downloadBase = documents.appending(component: "huggingface")
+            if #available(macOS 13.0, *) {
+                self.downloadBase = documents.appending(component: "huggingface")
+            }else{
+                self.downloadBase = documents.appendingPathComponent( "huggingface")
+            }
+            
         }
         self.endpoint = endpoint ?? Self.hfEndpointfromEnv()
         self.useBackgroundSession = useBackgroundSession
@@ -138,22 +143,53 @@ private extension HubApi {
             { ProcessInfo.processInfo.environment["HUGGING_FACE_HUB_TOKEN"] },
             {
                 ProcessInfo.processInfo.environment["HF_TOKEN_PATH"].flatMap {
-                    try? String(
-                        contentsOf: URL(filePath: NSString(string: $0).expandingTildeInPath),
-                        encoding: .utf8
-                    )
+                    if #available(macOS 13.0, *) {
+                        try? String(
+                            contentsOf: URL(filePath: NSString(string: $0).expandingTildeInPath),
+                            encoding: .utf8
+                        )
+                    } else {
+                        try? String(
+                            contentsOf: URL(fileURLWithPath: NSString(string: $0).expandingTildeInPath),
+                            encoding: .utf8
+                        )
+                    }
+                    
                 }
             },
             {
                 ProcessInfo.processInfo.environment["HF_HOME"].flatMap {
-                    try? String(
-                        contentsOf: URL(filePath: NSString(string: $0).expandingTildeInPath).appending(path: "token"),
-                        encoding: .utf8
-                    )
+                    if #available(macOS 13.0, *) {
+                        try? String(
+                            contentsOf: URL(filePath: NSString(string: $0).expandingTildeInPath).appending(path: "token"),
+                            encoding: .utf8
+                        )
+                    }else{
+                        try? String(
+                            contentsOf: URL(fileURLWithPath: NSString(string: $0).expandingTildeInPath).appendingPathComponent("token"),
+                            encoding: .utf8
+                        )
+                    }
+                    
+                    
                 }
             },
-            { try? String(contentsOf: .homeDirectory.appendingPathComponent(".cache/huggingface/token"), encoding: .utf8) },
-            { try? String(contentsOf: .homeDirectory.appendingPathComponent(".huggingface/token"), encoding: .utf8) },
+            {
+                if #available(macOS 13.0, *) {
+                    return try? String(contentsOf: .homeDirectory.appendingPathComponent(".cache/huggingface/token"), encoding: .utf8)
+                }else{
+                    let path = NSHomeDirectory().appending("/.cache/huggingface/token")
+                    return try? String(contentsOfFile: path, encoding: .utf8)
+                }
+            },
+            {
+                if #available(macOS 13.0, *) {
+                    return try? String(contentsOf: .homeDirectory.appendingPathComponent(".huggingface/token"), encoding: .utf8)
+                }else{
+                    let path = NSHomeDirectory().appending("/.huggingface/token")
+                    return try? String(contentsOfFile: path, encoding: .utf8)
+                }
+            },
         ]
         return possibleTokens
             .lazy
@@ -293,15 +329,46 @@ public extension HubApi {
         case fileWriteError(String)
 
         public var errorDescription: String? {
+            
+            
             switch self {
             case let .invalidMetadataError(message):
-                String(localized: "Invalid metadata: \(message)")
+                if #available(macOS 12.0, *) {
+                    String(localized: "Invalid metadata: \(message)")
+                }else{
+                    String(format: NSLocalizedString("Invalid metadata: %@", comment: ""),message)
+                }
+                
             case let .offlineModeError(message):
-                String(localized: "Offline mode error: \(message)")
+                if #available(macOS 12.0, *) {
+                    String(localized: "Offline mode error: \(message)")
+                }else{
+                    String(
+                        format: NSLocalizedString("Offline mode error: %@", comment: ""),
+                        message
+                    )
+                }
+                
             case let .fileIntegrityError(message):
-                String(localized: "File integrity check failed: \(message)")
+                if #available(macOS 12.0, *) {
+                    String(localized: "File integrity check failed: \(message)")
+                }else{
+                    String(
+                        format: NSLocalizedString("File integrity check failed: %@", comment: ""),
+                        message
+                    )
+                }
+                
             case let .fileWriteError(message):
-                String(localized: "Failed to write file: \(message)")
+                if #available(macOS 12.0, *) {
+                    String(localized: "Failed to write file: \(message)")
+                }else{
+                    String(
+                        format: NSLocalizedString("Failed to write file: %@", comment: ""),
+                        message
+                    )
+                }
+                
             }
         }
     }
@@ -312,7 +379,14 @@ public extension HubApi {
     /// Assumes the file has already been downloaded.
     /// `filename` is relative to the download base.
     func configuration(from filename: String, in repo: Repo) throws -> Config {
-        let fileURL = localRepoLocation(repo).appending(path: filename)
+        
+        var fileURL: URL
+        if #available(macOS 13.0, *) {
+            fileURL = localRepoLocation(repo).appending(path: filename)
+        } else {
+            // Fallback on earlier versions
+            fileURL = localRepoLocation(repo).appendingPathComponent(filename)
+        }
         return try configuration(fileURL: fileURL)
     }
 
@@ -345,7 +419,12 @@ public extension HubApi {
 /// Snaphsot download
 public extension HubApi {
     func localRepoLocation(_ repo: Repo) -> URL {
-        downloadBase.appending(component: repo.type.rawValue).appending(component: repo.id)
+        if #available(macOS 13.0, *) {
+            downloadBase.appending(component: repo.type.rawValue).appending(component: repo.id)
+        }else{
+            downloadBase.appendingPathComponent(repo.type.rawValue).appendingPathComponent(repo.id)
+        }
+        
     }
 
     /// Reads metadata about a file in the local directory related to a download process.
@@ -362,14 +441,24 @@ public extension HubApi {
                 let lines = contents.components(separatedBy: .newlines)
 
                 guard lines.count >= 3 else {
-                    throw EnvironmentError.invalidMetadataError(String(localized: "Metadata file is missing required fields"))
+                    if #available(macOS 12.0, *) {
+                        throw EnvironmentError.invalidMetadataError(String(localized: "Metadata file is missing required fields"))
+                    }else{
+                        throw EnvironmentError.invalidMetadataError(String(NSLocalizedString("Metadata file is missing required fields", comment: "")))
+                    }
+                    
                 }
 
                 let commitHash = lines[0].trimmingCharacters(in: .whitespacesAndNewlines)
                 let etag = lines[1].trimmingCharacters(in: .whitespacesAndNewlines)
 
                 guard let timestamp = Double(lines[2].trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                    throw EnvironmentError.invalidMetadataError(String(localized: "Invalid timestamp format"))
+                    if #available(macOS 12.0, *) {
+                        throw EnvironmentError.invalidMetadataError(String(localized: "Invalid timestamp format"))
+                    }else{
+                        throw EnvironmentError.invalidMetadataError(String(NSLocalizedString("Invalid timestamp format", comment: "")))
+                    }
+                    
                 }
 
                 let timestampDate = Date(timeIntervalSince1970: timestamp)
@@ -381,7 +470,12 @@ public extension HubApi {
                     HubApi.logger.warning("Invalid metadata file \(metadataPath): \(error.localizedDescription). Removing it from disk and continuing.")
                     try FileManager.default.removeItem(at: metadataPath)
                 } catch {
-                    throw EnvironmentError.invalidMetadataError(String(localized: "Could not remove corrupted metadata file: \(error.localizedDescription)"))
+                    if #available(macOS 12.0, *) {
+                        throw EnvironmentError.invalidMetadataError(String(localized: "Could not remove corrupted metadata file: \(error.localizedDescription)"))
+                    }else{
+                        throw EnvironmentError.invalidMetadataError(String(NSLocalizedString("Could not remove corrupted metadata file: \(error.localizedDescription)", comment: "")))
+                    }
+                    
                 }
                 return nil
             } catch {
@@ -389,7 +483,12 @@ public extension HubApi {
                     HubApi.logger.warning("Error reading metadata file \(metadataPath): \(error.localizedDescription). Removing it from disk and continuing.")
                     try FileManager.default.removeItem(at: metadataPath)
                 } catch {
-                    throw EnvironmentError.invalidMetadataError(String(localized: "Could not remove corrupted metadata file: \(error.localizedDescription)"))
+                    if #available(macOS 12.0, *) {
+                        throw EnvironmentError.invalidMetadataError(String(localized: "Could not remove corrupted metadata file: \(error.localizedDescription)"))
+                    }else{
+                        throw EnvironmentError.invalidMetadataError(String(NSLocalizedString("Could not remove corrupted metadata file: \(error.localizedDescription)", comment: "")))
+                    }
+                    
                 }
                 return nil
             }
@@ -443,7 +542,12 @@ public extension HubApi {
             try FileManager.default.createDirectory(at: metadataPath.deletingLastPathComponent(), withIntermediateDirectories: true)
             try metadataContent.write(to: metadataPath, atomically: true, encoding: .utf8)
         } catch {
-            throw EnvironmentError.fileWriteError(String(localized: "Failed to write metadata to \(metadataPath.path): \(error.localizedDescription)"))
+            if #available(macOS 12.0, *) {
+                throw EnvironmentError.fileWriteError(String(localized: "Failed to write metadata to \(metadataPath.path): \(error.localizedDescription)"))
+            }else{
+                throw EnvironmentError.invalidMetadataError(String(NSLocalizedString("Failed to write metadata to \(metadataPath.path): \(error.localizedDescription)", comment: "")))
+            }
+            
         }
     }
 
@@ -461,21 +565,42 @@ public extension HubApi {
         var source: URL {
             // https://huggingface.co/coreml-projects/Llama-2-7b-chat-coreml/resolve/main/tokenizer.json?download=true
             var url = URL(string: endpoint ?? "https://huggingface.co")!
-            if repo.type != .models {
-                url = url.appending(component: repo.type.rawValue)
+            if #available(macOS 13.0, *) {
+                if repo.type != .models {
+                    url = url.appending(component: repo.type.rawValue)
+                }
+                url = url.appending(path: repo.id)
+                url = url.appending(path: "resolve/\(revision)")
+                url = url.appending(path: relativeFilename)
+            }else{
+                if repo.type != .models {
+                    
+                    url = url.appendingPathComponent( repo.type.rawValue)
+                }
+                url = url.appendingPathComponent( repo.id)
+                url = url.appendingPathComponent( "resolve/\(revision)")
+                url = url.appendingPathComponent( relativeFilename)
             }
-            url = url.appending(path: repo.id)
-            url = url.appending(path: "resolve/\(revision)")
-            url = url.appending(path: relativeFilename)
+            
             return url
         }
 
         var destination: URL {
-            repoDestination.appending(path: relativeFilename)
+            if #available(macOS 13.0, *) {
+                repoDestination.appending(path: relativeFilename)
+            }else{
+                repoDestination.appendingPathComponent( relativeFilename)
+            }
+            
         }
 
         var metadataDestination: URL {
-            repoMetadataDestination.appending(path: relativeFilename + ".metadata")
+            if #available(macOS 13.0, *) {
+                repoMetadataDestination.appending(path: relativeFilename + ".metadata")
+            }else{
+                repoMetadataDestination.appendingPathComponent( relativeFilename + ".metadata")
+            }
+            
         }
 
         var downloaded: Bool {
@@ -540,7 +665,13 @@ public extension HubApi {
             }
 
             // Otherwise, let's download the file!
-            let incompleteDestination = repoMetadataDestination.appending(path: relativeFilename + ".\(remoteEtag).incomplete")
+            var  incompleteDestination: URL
+            if #available(macOS 13.0, *) {
+                incompleteDestination = repoMetadataDestination.appending(path: relativeFilename + ".\(remoteEtag).incomplete")
+            }else{
+                incompleteDestination = repoMetadataDestination.appendingPathComponent( relativeFilename + ".\(remoteEtag).incomplete")
+            }
+            
             try prepareCacheDestination(incompleteDestination)
 
             let downloader = Downloader(to: destination, incompleteDestination: incompleteDestination, inBackground: backgroundSession)
@@ -586,12 +717,22 @@ public extension HubApi {
 
         if useOfflineMode ?? shouldUseOfflineMode {
             if !FileManager.default.fileExists(atPath: repoDestination.path) {
-                throw EnvironmentError.offlineModeError(String(localized: "Repository not available locally"))
+                if #available(macOS 12.0, *) {
+                    throw EnvironmentError.offlineModeError(String(localized: "Repository not available locally"))
+                }else{
+                    throw EnvironmentError.offlineModeError(String(NSLocalizedString("Repository not available locally", comment: "")))
+                }
+                
             }
 
             let fileUrls = try FileManager.default.getFileUrls(at: repoDestination)
             if fileUrls.isEmpty {
-                throw EnvironmentError.offlineModeError(String(localized: "No files available locally for this repository"))
+                if #available(macOS 12.0, *) {
+                    throw EnvironmentError.offlineModeError(String(localized: "No files available locally for this repository"))
+                }else{
+                    throw EnvironmentError.offlineModeError(String(NSLocalizedString("No files available locally for this repository", comment: "")))
+                }
+                
             }
 
             for fileUrl in fileUrls {
@@ -605,7 +746,12 @@ public extension HubApi {
                 let localMetadata = try readDownloadMetadata(metadataPath: metadataPath)
 
                 guard let localMetadata else {
-                    throw EnvironmentError.offlineModeError(String(localized: "Metadata not available for \(fileUrl.lastPathComponent)"))
+                    if #available(macOS 12.0, *) {
+                        throw EnvironmentError.offlineModeError(String(localized: "No files available locally for this repository"))
+                    }else{
+                        throw EnvironmentError.offlineModeError(String(NSLocalizedString("No files available locally for this repository", comment: "")))
+                    }
+                    
                 }
                 let localEtag = localMetadata.etag
 
@@ -613,7 +759,12 @@ public extension HubApi {
                 if isValidHash(hash: localEtag, pattern: sha256Pattern) {
                     let fileHash = try computeFileHash(file: fileUrl)
                     if fileHash != localEtag {
-                        throw EnvironmentError.fileIntegrityError(String(localized: "Hash mismatch for \(fileUrl.lastPathComponent)"))
+                        if #available(macOS 12.0, *) {
+                            throw EnvironmentError.fileIntegrityError(String(localized: "Hash mismatch for \(fileUrl.lastPathComponent)"))
+                        }else{
+                            throw EnvironmentError.fileIntegrityError(String(NSLocalizedString("Hash mismatch for \(fileUrl.lastPathComponent)", comment: "")))
+                        }
+                        
                     }
                 }
             }
@@ -732,9 +883,19 @@ public extension HubApi {
         public let timestamp: Date
     }
 
+//    private func normalizeEtag(_ etag: String?) -> String? {
+//        guard let etag else { return nil }
+//        return etag.trimmingPrefix("W/").trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+//    }
+    
     private func normalizeEtag(_ etag: String?) -> String? {
         guard let etag else { return nil }
-        return etag.trimmingPrefix("W/").trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+
+        var result = etag
+        if result.hasPrefix("W/") {
+            result.removeFirst(2)
+        }
+        return result.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
     }
 
     func getFileMetadata(url: URL) async throws -> FileMetadata {
@@ -794,7 +955,12 @@ public extension HubApi {
         let url = URL(string: "\(endpoint)/\(repo.id)/resolve/\(revision)")!
         var selectedMetadata: [FileMetadata] = []
         for file in files {
-            let fileURL = url.appending(path: file)
+            var fileURL: URL
+            if #available(macOS 13.0, *) {
+                fileURL = url.appending(path: file)
+            }else{
+                fileURL = url.appendingPathComponent(file)
+            }
             try await selectedMetadata.append(getFileMetadata(url: fileURL))
         }
         return selectedMetadata

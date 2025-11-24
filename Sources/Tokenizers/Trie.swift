@@ -33,9 +33,10 @@ extension Trie {
         node.isLeaf = true
     }
 
-    func append(contentsOf container: any Sequence<any Sequence<T>>) {
-        for t in container {
-            insert(t)
+    
+    func append<S: Sequence>(contentsOf container: S) where S.Element: Sequence, S.Element.Element == T {
+        for sequence in container {
+            insert(sequence) // 直接传整个内层序列
         }
     }
 

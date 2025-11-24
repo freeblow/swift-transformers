@@ -14,12 +14,23 @@ public struct Weights {
         case invalidFile
 
         var errorDescription: String? {
-            switch self {
-            case let .notSupported(message):
-                String(localized: "The weight format '\(message)' is not supported by this application.", comment: "Error when weight format is not supported")
-            case .invalidFile:
-                String(localized: "The weights file is invalid or corrupted.", comment: "Error when weight file is invalid")
+            if #available(macOS 12.0, *) {
+                switch self {
+                case let .notSupported(message):
+                    String(localized: "The weight format '\(message)' is not supported by this application.", comment: "Error when weight format is not supported")
+                case .invalidFile:
+                    String(localized: "The weights file is invalid or corrupted.", comment: "Error when weight file is invalid")
+                }
+            }else{
+                switch self {
+                case let .notSupported(message):
+                    String(format: NSLocalizedString("The weight format '%@' is not supported by this application.", comment: "Error when weight format is not supported"),message)
+                case .invalidFile:
+                    String(NSLocalizedString("The weights file is invalid or corrupted.", comment: "Error when weight file is invalid"))
+                }
+                
             }
+            
         }
     }
 
@@ -82,11 +93,21 @@ enum Safetensor {
             var dataType: MLMultiArrayDataType? {
                 get throws {
                     switch dtype {
-                    case "I32", "U32": .int32
-                    case "F16": .float16
-                    case "F32": .float32
-                    case "F64", "U64": .float64
-                    default: throw Error.notSupported(message: "\(dtype ?? "empty")")
+                    case "I32", "U32":
+                        return .int32
+                    case "F16":
+                        if #available(macOS 12.0, *) {
+                            return .float16
+                        } else {
+                            // macOS 11 不支持 float16，降级为 float32
+                            return .float32
+                        }
+                    case "F32":
+                        return .float32
+                    case "F64", "U64":
+                        return .double
+                    default:
+                        throw Error.notSupported(message: "\(dtype ?? "empty")")
                     }
                 }
             }

@@ -10,14 +10,14 @@ let swiftSettings: [SwiftSetting] = [
 
 let package = Package(
     name: "swift-transformers",
-    platforms: [.iOS(.v16), .macOS(.v13)],
+    platforms: [.iOS(.v14), .macOS(.v11)],
     products: [
         .library(name: "Hub", targets: ["Hub"]),
         .library(name: "Tokenizers", targets: ["Tokenizers"]),
         .library(name: "Transformers", targets: ["Tokenizers", "Generation", "Models"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.0.0")
+        .package(url: "https://github.com/freeblow/swift-jinja.git", branch: "main")
     ],
     targets: [
         .target(name: "Generation", dependencies: ["Tokenizers"]),

@@ -28,26 +28,51 @@ public enum TokenizerError: LocalizedError {
     case mismatchedConfig(String)
 
     public var errorDescription: String? {
-        switch self {
-        case .missingConfig:
-            String(localized: "Tokenizer configuration is missing.", comment: "Error when tokenizer config cannot be found")
-        case .missingTokenizerClassInConfig:
-            String(localized: "The tokenizer class is not specified in the configuration.", comment: "Error when tokenizer_class is missing in config")
-        case let .unsupportedTokenizer(name):
-            String(localized: "The tokenizer type '\(name)' is not supported.", comment: "Error when tokenizer type is not supported")
-        case .missingVocab:
-            String(localized: "Vocabulary file is missing from the tokenizer configuration.", comment: "Error when vocab file is missing")
-        case .malformedVocab:
-            String(localized: "The vocabulary file is malformed or corrupted.", comment: "Error when vocab file is malformed")
-        case let .chatTemplate(message):
-            String(localized: "Chat template error: \(message)", comment: "Error with chat template")
-        case .missingChatTemplate:
-            String(localized: "This tokenizer does not have a chat template, and no template was passed.")
-        case let .tooLong(message):
-            String(localized: "Input is too long: \(message)", comment: "Error when input exceeds maximum length")
-        case let .mismatchedConfig(message):
-            String(localized: "Tokenizer configuration mismatch: \(message)", comment: "Error when tokenizer configuration is inconsistent")
+        if #available(macOS 12.0, *) {
+            switch self {
+            case .missingConfig:
+                String(localized: "Tokenizer configuration is missing.", comment: "Error when tokenizer config cannot be found")
+            case .missingTokenizerClassInConfig:
+                String(localized: "The tokenizer class is not specified in the configuration.", comment: "Error when tokenizer_class is missing in config")
+            case let .unsupportedTokenizer(name):
+                String(localized: "The tokenizer type '\(name)' is not supported.", comment: "Error when tokenizer type is not supported")
+            case .missingVocab:
+                String(localized: "Vocabulary file is missing from the tokenizer configuration.", comment: "Error when vocab file is missing")
+            case .malformedVocab:
+                String(localized: "The vocabulary file is malformed or corrupted.", comment: "Error when vocab file is malformed")
+            case let .chatTemplate(message):
+                String(localized: "Chat template error: \(message)", comment: "Error with chat template")
+            case .missingChatTemplate:
+                String(localized: "This tokenizer does not have a chat template, and no template was passed.")
+            case let .tooLong(message):
+                String(localized: "Input is too long: \(message)", comment: "Error when input exceeds maximum length")
+            case let .mismatchedConfig(message):
+                String(localized: "Tokenizer configuration mismatch: \(message)", comment: "Error when tokenizer configuration is inconsistent")
+            }
+        }else{
+            switch self {
+            case .missingConfig:
+                String(NSLocalizedString("Tokenizer configuration is missing", comment: "Error when tokenizer config cannot be found"))
+            case .missingTokenizerClassInConfig:
+                String(NSLocalizedString("The tokenizer class is not specified in the configuration", comment: "Error when tokenizer_class is missing in config"))
+            case let .unsupportedTokenizer(name):
+                String(
+                    format: NSLocalizedString("The tokenizer type '%@' is not supported.", comment: "Error when tokenizer type is not supported"), name)
+            case .missingVocab:
+                String(NSLocalizedString("Vocabulary file is missing from the tokenizer configuration.", comment: "Error when vocab file is missing"))
+            case .malformedVocab:
+                String(NSLocalizedString("The vocabulary file is malformed or corrupted.", comment: "Error when vocab file is malformed"))
+            case let .chatTemplate(message):
+                String(format: NSLocalizedString("Chat template error: %@", comment: "Error with chat template"), message)
+            case .missingChatTemplate:
+                String(NSLocalizedString("This tokenizer does not have a chat template, and no template was passed.", comment: ""))
+            case let .tooLong(message):
+                String(format: NSLocalizedString("Input is too long: %@", comment: "Error when input exceeds maximum length"), message)
+            case let .mismatchedConfig(message):
+                String(format: NSLocalizedString("Tokenizer configuration mismatch: %@", comment: "Error when tokenizer configuration is inconsistent"), message)
+            }
         }
+        
     }
 }
 

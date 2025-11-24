@@ -238,86 +238,117 @@ final class Downloader: NSObject, Sendable, ObservableObject {
 
         // Create a new request with Range header for resuming
         var newRequest = request
-        if await downloadResumeState.downloadedSize > 0 {
-            await newRequest.setValue("bytes=\(downloadResumeState.downloadedSize)-", forHTTPHeaderField: "Range")
+        let downloadedSize = await downloadResumeState.downloadedSize
+        if downloadedSize > 0 {
+            await newRequest.setValue("bytes=\(downloadedSize)-", forHTTPHeaderField: "Range")
         }
 
-        // Start the download and get the byte stream
-        let (asyncBytes, response) = try await session.bytes(for: newRequest)
-
-        guard let response = response as? HTTPURLResponse else {
-            throw DownloadError.unexpectedError
-        }
-
-        guard (200..<300).contains(response.statusCode) else {
-            throw DownloadError.unexpectedError
-        }
-
-        // Create a buffer to collect bytes before writing to disk
+        // Common buffer
         var buffer = Data(capacity: chunkSize)
-
-        // Track speed (bytes per second) using sampling between broadcasts
         var lastSampleTime = Date()
-        var totalDownloadedLocal = await downloadResumeState.downloadedSize
-        var lastSampleBytes = totalDownloadedLocal
+        var totalDownloadedLocal: Int64 = Int64(downloadedSize)
+        var lastSampleBytes : Int64 = totalDownloadedLocal
 
         var newNumRetries = numRetries
+
         do {
-            for try await byte in asyncBytes {
-                buffer.append(byte)
-                // When buffer is full, write to disk
-                if buffer.count == chunkSize {
-                    if !buffer.isEmpty { // Filter out keep-alive chunks
+            if #available(macOS 12.0, *) {
+                // macOS 12+ 使用 AsyncBytes
+                let (asyncBytes, response) = try await session.bytes(for: newRequest)
+                guard let httpResponse = response as? HTTPURLResponse,
+                      (200..<300).contains(httpResponse.statusCode) else {
+                    throw DownloadError.unexpectedError
+                }
+
+                for try await byte in asyncBytes {
+                    buffer.append(byte)
+                    if buffer.count >= chunkSize {
                         try tempFile.write(contentsOf: buffer)
                         buffer.removeAll(keepingCapacity: true)
-
-                        totalDownloadedLocal += chunkSize
+                        totalDownloadedLocal += Int64(chunkSize)
                         await downloadResumeState.incDownloadedSize(chunkSize)
-                        newNumRetries = 5
-                        guard let expectedSize = await downloadResumeState.expectedSize else { continue }
-                        let progress = expectedSize != 0 ? Double(totalDownloadedLocal) / Double(expectedSize) : 0
-
-                        // Compute instantaneous speed based on bytes since last broadcast
-                        let now = Date()
-                        let elapsed = now.timeIntervalSince(lastSampleTime)
-                        let deltaBytes = totalDownloadedLocal - lastSampleBytes
-                        let speed = elapsed > 0 ? Double(deltaBytes) / elapsed : nil
-                        lastSampleTime = now
-                        lastSampleBytes = totalDownloadedLocal
-
-                        await broadcaster.broadcast(state: .downloading(progress, speed))
+                        lastSampleTime = await updateProgress(totalDownloadedLocal: &totalDownloadedLocal,
+                                                        lastSampleBytes: &lastSampleBytes,
+                                                        lastSampleTime: lastSampleTime)
                     }
+                }
+
+            } else {
+                // macOS 11 使用 dataTask + continuation
+                let (data, response) = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data, URLResponse), Error>) in
+                    let task = session.dataTask(with: newRequest) { data, response, error in
+                        if let error = error {
+                            continuation.resume(throwing: error)
+                            return
+                        }
+                        guard let data = data, let response = response else {
+                            continuation.resume(throwing: DownloadError.unexpectedError)
+                            return
+                        }
+                        continuation.resume(returning: (data, response))
+                    }
+                    task.resume()
+                }
+
+                guard let httpResponse = response as? HTTPURLResponse,
+                      (200..<300).contains(httpResponse.statusCode) else {
+                    throw DownloadError.unexpectedError
+                }
+
+                // 遍历 data 按 chunk 写入
+                var index = 0
+                while index < data.count {
+                    let end = min(index + chunkSize, data.count)
+                    buffer.append(data[index..<end])
+                    try tempFile.write(contentsOf: buffer)
+                    totalDownloadedLocal += Int64(buffer.count)
+                    await downloadResumeState.incDownloadedSize(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    lastSampleTime = await updateProgress(totalDownloadedLocal: &totalDownloadedLocal,
+                                                    lastSampleBytes: &lastSampleBytes,
+                                                    lastSampleTime: lastSampleTime)
+                    index = end
                 }
             }
 
+            // 写入残留数据
             if !buffer.isEmpty {
                 try tempFile.write(contentsOf: buffer)
-                totalDownloadedLocal += buffer.count
+                totalDownloadedLocal += Int64(buffer.count)
                 await downloadResumeState.incDownloadedSize(buffer.count)
                 buffer.removeAll(keepingCapacity: true)
-                newNumRetries = 5
             }
+
         } catch let error as URLError {
             if newNumRetries <= 0 {
                 throw error
             }
             try await Task.sleep(nanoseconds: 1_000_000_000)
-
             await self.session.set(URLSession(configuration: self.sessionConfig, delegate: self, delegateQueue: nil))
-
-            try await httpGet(
-                request: request,
-                tempFile: tempFile,
-                numRetries: newNumRetries - 1
-            )
+            try await httpGet(request: request, tempFile: tempFile, numRetries: newNumRetries - 1)
             return
         }
 
-        // Verify the downloaded file size matches the expected size
+        // Verify size
         let actualSize = try tempFile.seekToEnd()
         if let expectedSize = await downloadResumeState.expectedSize, expectedSize != actualSize {
             throw DownloadError.unexpectedError
         }
+    }
+
+    /// 更新进度和速度
+    private func updateProgress(totalDownloadedLocal: inout Int64,
+                                lastSampleBytes: inout Int64,
+                                lastSampleTime: Date) async -> Date {
+        guard let expectedSize = await downloadResumeState.expectedSize else { return lastSampleTime }
+        let progress = expectedSize != 0 ? Double(totalDownloadedLocal) / Double(expectedSize) : 0
+        let now = Date()
+        let elapsed = now.timeIntervalSince(lastSampleTime)
+        let deltaBytes = totalDownloadedLocal - lastSampleBytes
+        let speed = elapsed > 0 ? Double(deltaBytes) / elapsed : nil
+        lastSampleBytes = totalDownloadedLocal
+        await broadcaster.broadcast(state: .downloading(progress, speed))
+        return now
     }
 
     func cancel() async {
@@ -376,8 +407,15 @@ extension Downloader: URLSessionDownloadDelegate {
 
 extension FileManager {
     func moveDownloadedFile(from srcURL: URL, to dstURL: URL, percentEncoded: Bool = false) throws {
-        if fileExists(atPath: dstURL.path(percentEncoded: percentEncoded)) {
-            try removeItem(at: dstURL)
+        let path: String
+        if #available(macOS 13.0, *) {
+            path = dstURL.path(percentEncoded: false) // 或根据你的 percentEncoded 需求传 true/false
+        } else {
+            path = dstURL.path
+        }
+        
+        if FileManager.default.fileExists(atPath: path) {
+            try FileManager.default.removeItem(at: dstURL)
         }
 
         let directoryURL = dstURL.deletingLastPathComponent()
